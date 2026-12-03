@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Симулятор привода NPK_Motor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;600&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* VOICE work: a bench tool shown to a class and a jury
+   IDEA the car's own control loop, run in the browser with the sketch's exact numbers
+   PICTURE the rover on its slope, a wall ahead, sonar pulses, wheels turning at the computed speed
+   COLOUR plum-black ground, white ink, rose for limits and stops, dusk for quiet marks
+   TYPE Inter Tight 300 for the big speed + Inter; JetBrains Mono for the OLED and serial
+   LAYOUT laptop: scene left, sensor panel right; below OLED, formula, three rule charts. phone: title, scene, sticky speed bar, panel */
+:root{color-scheme:dark;--bg:#1a0f1f;--ink:#fff;--soft:#d9cfe2;--dusk:#8f7aa8;--rose:#ff8fa3;--ok:#9fe0b5;--panel:#24162b;--line:#3d2a46}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,Arial,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:300 clamp(32px,4.4vw,52px)/1.05 'Inter Tight',Inter,sans-serif;letter-spacing:-.02em;margin:0 0 8px}
+h2{font:600 22px/1.2 'Inter Tight',Inter,sans-serif;margin:0 0 12px}
+.sub{color:var(--soft);margin:0;max-width:70ch}
+.first{display:grid;gap:20px;margin-top:20px}
+@media(min-width:900px){.first{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}}
+.fig{position:relative;min-height:440px;border-radius:18px;overflow:hidden;background:linear-gradient(#2a1833,#1f1226)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.read{position:absolute;left:20px;top:16px;pointer-events:none}
+.big{font:300 clamp(64px,9vw,112px)/1 'Inter Tight',Inter,sans-serif;letter-spacing:-.03em;white-space:nowrap}
+.big small{font-size:.4em;margin-left:4px;color:var(--soft)}
+.state{font-weight:700;font-size:18px;margin-top:6px}
+.state.stop{color:var(--rose)}
+.pwm{color:var(--soft);font:14px 'JetBrains Mono',monospace;margin-top:4px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:16px}
+.ctl label{display:flex;justify-content:space-between;gap:12px;font-weight:600}
+.ctl output{font:700 16px 'JetBrains Mono',monospace;white-space:nowrap;color:var(--rose)}
+.ctl .hint{font-size:13px;color:var(--dusk)}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--rose);cursor:pointer}
+.toggles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:8px}
+.tg{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer;font-size:15px}
+.tg input{width:20px;height:20px;accent-color:var(--rose);margin:0}
+.tg.demo{border-color:var(--dusk)}
+.presets{display:flex;flex-wrap:wrap;gap:8px}
+.presets button{font:600 14px Inter,sans-serif;color:var(--ink);background:transparent;border:1px solid var(--dusk);border-radius:999px;min-height:40px;padding:0 14px;cursor:pointer}
+.presets button:hover{background:color-mix(in srgb,var(--dusk) 25%,transparent)}
+.presets button:focus-visible,.tg:focus-within{outline:2px solid var(--rose);outline-offset:2px}
+.row{display:grid;gap:20px}
+@media(min-width:760px){.row{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px}
+.oled{background:#0b0d12;border-radius:10px;padding:12px;border:6px solid #2b2f38;position:relative;overflow:hidden}
+.left{display:flex;flex-direction:column}
+.left .fig{flex:1}
+.oled pre{margin:0;font:700 clamp(11px,1.45vw,16px)/1.32 'JetBrains Mono',monospace;color:#bfe6ff;white-space:pre;overflow:hidden}
+.serial{font:13px/1.5 'JetBrains Mono',monospace;color:var(--soft);background:#120a16;border-radius:10px;padding:10px 12px;margin-top:12px;overflow-wrap:anywhere}
+.eq{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 12px;align-items:center}
+.eq .n{color:var(--soft)}
+.eq .bar{height:10px;border-radius:5px;background:#3a2742;overflow:hidden}
+.eq .bar i{display:block;height:100%;background:var(--dusk)}
+.eq .bar i.lim{background:var(--rose)}
+.eq .v{font:700 15px 'JetBrains Mono',monospace;white-space:nowrap;text-align:right}
+.eq .tot{border-top:1px solid var(--line);padding-top:8px}
+.note{font-size:14px;color:var(--soft);margin:12px 0 0}
+.chart{position:relative;height:210px}
+.chart svg{position:absolute;inset:0;width:100%;height:100%}
+.chart svg text{font:13px Inter,sans-serif;fill:var(--soft);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.foot{color:var(--dusk);font-size:14px}
+@media(max-width:899px){.read{left:14px;top:10px}.fig{min-height:340px}.sticky{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);padding-block:8px;display:flex;justify-content:space-between;font-weight:700}}
+@media(min-width:900px){.sticky{display:none}}
+@media(prefers-reduced-motion:reduce){.fig *{animation:none!important}}
+</style>
+
+<div class="band"><div class="wrap">
+<h1>Симулятор привода NPK_Motor</h1>
+<p class="sub">Тот же алгоритм, что в скетче: пороги, гистерезис наклона, плавное изменение ШИМ каждые 20 мс. Двигайте ползунки и смотрите, как меняется скорость мотора.</p>
+
+<div class="first">
+<div class="left">
+<div class="fig" id="scene"><svg id="sv" aria-label="Машинка на склоне перед препятствием"></svg>
+<div class="read"><div class="big" id="bigv">100<small>%</small></div><div class="state" id="st">Едет</div><div class="pwm" id="pwmv">ШИМ 255 из 255</div></div>
+</div>
+<div class="sticky" id="stk"><span>Скорость</span><span id="stkv">100 %</span></div>
+</div>
+
+<div class="panel">
+<div class="ctl"><label for="d">Расстояние до препятствия <output id="dv"></output></label><input type="range" id="d" min="2" max="400" step="1" value="120"><div class="hint">50…10 см скорость падает до нуля, ближе 10 см стоп</div></div>
+<div class="ctl"><label for="t">Температура воздуха <output id="tv"></output></label><input type="range" id="t" min="0" max="50" step="0.5" value="24"><div class="hint" id="th"></div></div>
+<div class="ctl"><label for="a">Наклон <output id="av"></output></label><input type="range" id="a" min="0" max="80" step="1" value="5"><div class="hint">20…50° до 50 %, больше 50° стоп, снова едет ниже 45°</div></div>
+<div class="toggles">
+<label class="tg"><input type="checkbox" id="echo" checked>Эхо сонара есть</label>
+<label class="tg"><input type="checkbox" id="tmp" checked>TMP36 подключён</label>
+<label class="tg"><input type="checkbox" id="mpu" checked>MPU6050 подключён</label>
+<label class="tg demo"><input type="checkbox" id="demo">Демо-режим (D2→GND)</label>
+</div>
+<div class="presets" id="pre"></div>
+</div>
+</div>
+</div></div>
+
+<div class="band"><div class="wrap row">
+<div class="card"><h2>Экран OLED</h2><div class="oled"><pre id="oled"></pre></div><div class="serial" id="ser"></div><p class="note">Строка ниже экрана — то, что плата шлёт в Монитор и Плоттер порта (115200).</p></div>
+<div class="card"><h2>Как считается скорость</h2><div class="eq" id="eq"></div><p class="note" id="why"></p></div>
+<div class="card"><h2>Что показать на защите</h2>
+<p class="note" style="margin-top:0">1. Поднесите ладонь к сонару: на 50 см мотор начинает тормозить, на 10 см встаёт.<br>2. Наклоните плату больше 50°: стоп. Верните, и мотор поедет только ниже 45°.<br>3. Поставьте перемычку D2→GND, зажмите TMP36 пальцами: от 28 °C скорость падает до 40 % к 32 °C.<br>4. Отключите MPU6050 до включения питания: мотор всё равно работает.</p></div>
+</div></div>
+
+<div class="band"><div class="wrap">
+<h2>Три правила, точка — текущее значение</h2>
+<div class="row">
+<div class="card"><div class="chart" id="c1"></div></div>
+<div class="card"><div class="chart" id="c2"></div></div>
+<div class="card"><div class="chart" id="c3"></div></div>
+</div>
+<p class="foot">Числа взяты из NPK_Motor.ino: PWM_MIN 90, PWM_MAX 255, шаг 5 за 20 мс, порог «слишком медленно» 2 %.</p>
+</div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const mc=(x,x0,x1,y0,y1)=>{let k=(x-x0)/(x1-x0);k=Math.max(0,Math.min(1,k));return y0+k*(y1-y0)};
+const ru=(v,n=0)=>v.toFixed(n).replace('.',',');
+const S={d:120,t:24,a:5,echo:true,tmp:true,mpu:true,demo:false};
+let latched=false,pwm=0,speed=0,last={};
+const PRE=[
+ ['Свободная дорога',{d:120,t:24,a:5,echo:true,tmp:true,mpu:true,demo:false}],
+ ['Препятствие 30 см',{d:30,t:24,a:5}],
+ ['Жара 39 °C',{d:120,t:39,a:5,demo:false}],
+ ['Пальцы, демо',{d:120,t:30.5,a:5,demo:true}],
+ ['Склон 35°',{d:120,t:24,a:35}],
+ ['Опрокидывание',{d:120,t:24,a:58}],
+ ['Нет MPU6050',{a:58,mpu:false}]];
+$('pre').innerHTML=PRE.map((p,i)=>`<button type="button" data-i="${i}">${p[0]}</button>`).join('')+'<button type="button" data-i="r">Сброс</button>';
+$('pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;Object.assign(S,b.dataset.i==='r'?PRE[0][1]:PRE[+b.dataset.i][1]);sync()});
+function sync(){['d','t','a'].forEach(k=>$(k).value=S[k]);['echo','tmp','mpu','demo'].forEach(k=>$(k).checked=S[k]);upd()}
+['d','t','a'].forEach(k=>$(k).addEventListener('input',e=>{S[k]=+e.target.value;upd()}));
+['echo','tmp','mpu','demo'].forEach(k=>$(k).addEventListener('change',e=>{S[k]=e.target.checked;upd()}));
+
+function control(){
+ const hotC=S.demo?28:36,hotF=S.demo?32:41;
+ const isHot=S.tmp&&S.t>hotC;
+ const ts=isHot?mc(S.t,hotC,hotF,100,40):100;
+ const d=S.echo?S.d:999;
+ const df=mc(d,10,50,0,1),isNear=df<1;
+ let tf=1;
+ if(S.mpu){if(S.a>50)latched=true;else if(S.a<45)latched=false;tf=mc(S.a,20,50,1,.5)}else latched=false;
+ let target=ts*df*tf,st='RUN';
+ if(latched){st='TILT';target=0}else if(target<2){target=0;if(isNear)st='OBST'}
+ const tp=target<=0?0:Math.floor(90+target/100*165);
+ if(tp===0)pwm=0;else if(pwm===0)pwm=tp;else if(pwm<tp)pwm=Math.min(pwm+5,tp);else if(pwm>tp)pwm=Math.max(pwm-5,tp);
+ speed=pwm<=90?0:(pwm-90)*100/165;
+ last={ts,df,tf,target,st,isHot,isNear,isTilt:tf<1,hotC,hotF,d};
+}
+
+function oled(){
+ const L=last,p=(s,n=21)=>s.padEnd(n).slice(0,n);
+ const l1='Dist:  '+(L.d>=999?'> 400 cm':S.d.toFixed(1)+' cm');
+ const l2='Temp:  '+(S.tmp?S.t.toFixed(1)+' C':'no TMP36');
+ const tilt=S.mpu?S.a:0;
+ const l3='Tilt:  '+(S.mpu?tilt.toFixed(1)+' deg':'no MPU');
+ const l4=S.mpu?'P:'+tilt.toFixed(1)+'  R:0.0':'';
+ let l5=p('Speed: '+speed.toFixed(0)+' %',17);if(S.demo)l5+='DEMO';
+ let l6='> ';
+ if(L.st==='TILT')l6+='STOP: tilt > 50';else if(L.st==='OBST')l6+='STOP: obstacle';
+ else{l6+='RUN';if(L.isHot)l6+=' hot-';if(L.isNear)l6+=' near';if(L.isTilt)l6+=' tilt'}
+ $('oled').textContent=[p(l1),p(l2),p(l3),p(l4),'',p(l5),'',p(l6)].join('\n');
+ $('ser').textContent=`dist:${Math.min(L.d,400).toFixed(1)},temp:${(S.tmp?S.t:20).toFixed(1)},tilt:${tilt.toFixed(1)},speed:${speed.toFixed(0)}`;
+}
+
+function equation(){
+ const L=last,r=(n,f,lab,val)=>`<span class="n">${n}</span><span class="bar"><i class="${f<1?'lim':''}" style="width:${(f*100).toFixed(1)}%"></i></span><span class="v">${val}</span>`;
+ $('eq').innerHTML=r('Температура',L.ts/100,'',ru(L.ts)+' %')+r('Расстояние',L.df,'','× '+ru(L.df,2))+r('Наклон',L.tf,'','× '+ru(L.tf,2))
+  +`<span class="n tot">Цель</span><span class="tot"></span><span class="v tot">${ru(L.target)} %</span>`;
+ const w=[];
+ if(L.st==='TILT')w.push(S.a<=50?'Мотор ещё стоит: после опрокидывания он поедет, только когда наклон станет меньше 45°.':'Наклон больше 50°: стоп.');
+ else if(L.st==='OBST')w.push('Препятствие ближе 10 см: стоп.');
+ if(!S.echo)w.push('Эха нет: считается, что впереди пусто.');
+ if(!S.tmp)w.push('Без TMP36 температура не учитывается.');
+ if(!S.mpu)w.push('Без MPU6050 наклон не учитывается, мотор не блокируется.');
+ if(S.demo)w.push('Демо-режим: жара считается от 28 °C.');
+ if(!w.length)w.push('ШИМ = 90 + цель × 165 / 100. Меньше 2 % мотор просто стоит.');
+ $('why').textContent=w.join(' ');
+}
+
+const sv=$('sv');let wheel=0,pulse=0;
+function scene(){
+ const W=sv.clientWidth,H=sv.clientHeight;if(!W)return;
+ const gy=H*.74,rx=Math.max(110,W*.28),px=(W-rx-90)/100;
+ const a=S.mpu?S.a:S.a,ang=-Math.min(a,80);
+ const near=last.isNear,stop=last.st!=='RUN'||speed===0;
+ const wallX=rx+60+S.d*px,show=S.echo&&S.d<=100;
+ const hot=S.tmp?mc(S.t,15,41,0,1):0;
+ const sun=`<circle cx="${W-70}" cy="70" r="${24+hot*18}" fill="${hot>.75?'#ff8fa3':'#f3c6d6'}" opacity="${.35+hot*.6}"/>`+
+  `<text x="${W-70}" y="${70+48+hot*18}" text-anchor="middle" font-size="15" font-family="Inter" fill="#d9cfe2">${S.tmp?ru(S.t,1)+' °C':'нет TMP36'}</text>`;
+ let waves='';
+ if(S.echo&&!stop||S.echo&&near)for(let i=0;i<3;i++){const r=14+((pulse+i*22)%66);waves+=`<path d="M${rx+62+r*.3},${gy-58-r*.7} a${r},${r} 0 0 1 0,${r*1.4}" fill="none" stroke="${near?'#ff8fa3':'#8f7aa8'}" stroke-width="3" opacity="${1-r/80}"/>`}
+ const spokes=x=>`<g transform="translate(${x},${gy-16}) rotate(${wheel})"><circle r="16" fill="#120a16" stroke="#d9cfe2" stroke-width="3"/><path d="M-11 0H11M0 -11V11" stroke="#d9cfe2" stroke-width="3"/></g>`;
+ const wall=show?`<rect x="${wallX}" y="${gy-150}" width="34" height="150" fill="${near?'#ff8fa3':'#4b3556'}"/><text x="${wallX+17}" y="${gy-162}" text-anchor="middle" font-size="15" font-family="Inter" fill="#d9cfe2">${S.d} см</text>`
+  :`<text x="${W-24}" y="${gy-20}" text-anchor="end" font-size="15" font-family="Inter" fill="#8f7aa8">${S.echo?'препятствие дальше 100 см':'эха нет'}</text>`;
+ const marks=[10,50].map(c=>`<path d="M${rx+60+c*px} ${gy+4}v10" stroke="#8f7aa8" stroke-width="2"/><text x="${rx+60+c*px}" y="${gy+32}" text-anchor="middle" font-size="13" font-family="Inter" fill="#8f7aa8">${c}</text>`).join('');
+ sv.innerHTML=`<g transform="rotate(${ang} ${rx} ${gy})">
+ <rect x="-${W}" y="${gy}" width="${W*3}" height="${H}" fill="#2f1d38"/>
+ <path d="M-${W} ${gy}H${W*2}" stroke="#8f7aa8" stroke-width="2"/>${marks}${wall}${waves}
+ <rect x="${rx-70}" y="${gy-78}" width="132" height="50" rx="8" fill="${stop?'#ff8fa3':'#f4eef7'}"/>
+ <rect x="${rx-52}" y="${gy-104}" width="70" height="30" rx="6" fill="#d9cfe2"/>
+ <circle cx="${rx+50}" cy="${gy-60}" r="9" fill="#1a0f1f"/><circle cx="${rx+50}" cy="${gy-40}" r="9" fill="#1a0f1f"/>
+ ${spokes(rx-44)}${spokes(rx+38)}</g>`+sun+
+ (a>20&&S.mpu?`<text x="${W-24}" y="${H-20}" text-anchor="end" font-size="15" font-family="Inter" fill="${a>50||latched?'#ff8fa3':'#d9cfe2'}">наклон ${a}°</text>`:'');
+}
+
+function chart(el,xs,f,cur,xl,stopFrom){
+ const W=el.clientWidth,H=el.clientHeight;if(!W)return;
+ const m={l:36,r:12,t:34,b:30},x=v=>m.l+(v-xs[0])/(xs[1]-xs[0])*(W-m.l-m.r),y=v=>m.t+(1-v/100)*(H-m.t-m.b);
+ let d='';for(let i=0;i<=120;i++){const v=xs[0]+i/120*(xs[1]-xs[0]);d+=(i?'L':'M')+x(v).toFixed(1)+' '+y(f(v)).toFixed(1)}
+ const ticks=xl.map(t=>`<text x="${x(t)}" y="${H-8}" text-anchor="middle">${t}</text>`).join('');
+ const zone=stopFrom!=null?`<rect x="${x(stopFrom[0])}" y="${m.t}" width="${x(stopFrom[1])-x(stopFrom[0])}" height="${H-m.t-m.b}" fill="#ff8fa3" opacity=".12"/>`:'';
+ const cy=f(cur.v);
+ el.innerHTML=`<svg>${zone}<path d="M${m.l} ${m.t}V${H-m.b}H${W-m.r}" stroke="#3d2a46" fill="none"/>
+ <text x="4" y="${y(100)+4}">100</text><text x="4" y="${y(50)+4}">50</text><text x="12" y="${y(0)+4}">0</text>${ticks}
+ <path d="${d}" fill="none" stroke="#8f7aa8" stroke-width="3" stroke-linejoin="round"/>
+ ${cur.on?`<circle cx="${x(Math.min(Math.max(cur.v,xs[0]),xs[1]))}" cy="${y(cy)}" r="8" fill="#ff8fa3"/>`:''}
+ <text x="${m.l}" y="16" font-weight="700" fill="#fff">${cur.title}</text></svg>`;
+}
+function charts(){
+ const L=last;
+ chart($('c1'),[0,50],v=>v>L.hotC?mc(v,L.hotC,L.hotF,100,40):100,{v:S.t,on:S.tmp,title:'Температура, °C'},[0,10,20,30,40,50],[L.hotC,50]);
+ chart($('c2'),[0,120],v=>mc(v,10,50,0,1)*100,{v:S.d,on:S.echo,title:'Расстояние, см'},[0,10,50,100],[0,10]);
+ chart($('c3'),[0,80],v=>v>50?0:mc(v,20,50,1,.5)*100,{v:S.a,on:S.mpu,title:'Наклон, °'},[0,20,50,80],[50,80]);
+}
+
+function upd(){
+ $('dv').textContent=S.echo?S.d+' см':'нет эха';
+ $('tv').textContent=S.tmp?ru(S.t,1)+' °C':'нет датчика';
+ $('av').textContent=S.mpu?S.a+'°':'нет датчика';
+ $('th').textContent=S.demo?'Демо: от 28 °C замедление, 40 % при 32 °C':'От 36 °C замедление, 40 % при 41 °C';
+ control();oled();equation();charts();
+}
+function paint(){
+ const s=Math.round(speed);$('bigv').innerHTML=s+'<small>%</small>';$('stkv').textContent=s+' %';
+ const st=last.st,el=$('st');
+ el.textContent=st==='TILT'?'Стоп: опрокидывание':st==='OBST'?'Стоп: препятствие':speed===0?'Стоит':last.target<100?'Едет медленнее':'Едет';
+ el.className='state'+(st!=='RUN'?' stop':'');
+ $('pwmv').textContent='ШИМ '+pwm+' из 255';
+}
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let acc=0,prev=performance.now();
+function frame(now){
+ acc+=now-prev;const dt=now-prev;prev=now;
+ let changed=false;while(acc>=20){const p=pwm;control();acc-=20;if(p!==pwm)changed=true}
+ if(changed){oled();equation()}
+ if(!still){wheel=(wheel+speed*dt*.012)%360;pulse=(pulse+dt*.06)%66}
+ scene();paint();requestAnimationFrame(frame);
+}
+const ro=new ResizeObserver(()=>{scene();charts()});ro.observe(sv);['c1','c2','c3'].forEach(i=>ro.observe($(i)));
+sync();requestAnimationFrame(frame);
+}
+</script>
+
+</html>
