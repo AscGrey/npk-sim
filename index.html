@@ -100,7 +100,7 @@ input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--rose);curso
 <div class="card"><h2>Экран OLED</h2><div class="oled"><pre id="oled"></pre></div><div class="serial" id="ser"></div><p class="note">Строка ниже экрана — то, что плата шлёт в Монитор и Плоттер порта (115200).</p></div>
 <div class="card"><h2>Как считается скорость</h2><div class="eq" id="eq"></div><p class="note" id="why"></p></div>
 <div class="card"><h2>Что показать на защите</h2>
-<p class="note" style="margin-top:0">1. Поднесите ладонь к сонару: на 50 см мотор начинает тормозить, на 10 см встаёт.<br>2. Наклоните плату больше 50°: стоп. Верните, и мотор поедет только ниже 45°.<br>3. Поставьте перемычку D2→GND, зажмите TMP36 пальцами: от 21 °C скорость падает до 40 % к 32 °C.<br>4. Отключите MPU6050 до включения питания: мотор всё равно работает.</p></div>
+<p class="note" style="margin-top:0">1. Поднесите ладонь к сонару: на 50 см мотор начинает тормозить, на 10 см встаёт.<br>2. Наклоните плату больше 50°: стоп. Верните, и мотор поедет только ниже 45°.<br>3. Поставьте перемычку D2→GND, зажмите TMP36 пальцами: от 20 °C скорость падает до 40 % к 32 °C.<br>4. Отключите MPU6050 до включения питания: мотор всё равно работает.</p></div>
 </div></div>
 
 <div class="band"><div class="wrap">
@@ -135,7 +135,7 @@ function sync(){['d','t','a'].forEach(k=>$(k).value=S[k]);['echo','tmp','mpu','d
 ['echo','tmp','mpu','demo'].forEach(k=>$(k).addEventListener('change',e=>{S[k]=e.target.checked;upd()}));
 
 function control(){
- const hotC=S.demo?21:36,hotF=S.demo?32:41;
+ const hotC=S.demo?20:36,hotF=S.demo?32:41;
  const isHot=S.tmp&&S.t>hotC;
  const ts=isHot?mc(S.t,hotC,hotF,100,40):100;
  const d=S.echo?S.d:999;
@@ -175,7 +175,7 @@ function equation(){
  if(!S.echo)w.push('Эха нет: считается, что впереди пусто.');
  if(!S.tmp)w.push('Без TMP36 температура не учитывается.');
  if(!S.mpu)w.push('Без MPU6050 наклон не учитывается, мотор не блокируется.');
- if(S.demo)w.push('Демо-режим: жара считается от 21 °C.');
+ if(S.demo)w.push('Демо-режим: жара считается от 20 °C.');
  if(!w.length)w.push('ШИМ = 90 + цель × 165 / 100. Меньше 2 % мотор просто стоит.');
  $('why').textContent=w.join(' ');
 }
@@ -230,7 +230,7 @@ function upd(){
  $('dv').textContent=S.echo?S.d+' см':'нет эха';
  $('tv').textContent=S.tmp?ru(S.t,1)+' °C':'нет датчика';
  $('av').textContent=S.mpu?S.a+'°':'нет датчика';
- $('th').textContent=S.demo?'Демо: от 21 °C замедление, 40 % при 32 °C':'От 36 °C замедление, 40 % при 41 °C';
+ $('th').textContent=S.demo?'Демо: от 20 °C замедление, 40 % при 32 °C':'От 36 °C замедление, 40 % при 41 °C';
  control();oled();equation();charts();
 }
 function paint(){
